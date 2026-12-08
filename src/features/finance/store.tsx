@@ -34,13 +34,21 @@ type Store = {
 
 const Context = createContext<Store | null>(null);
 
-function friendlyError(error: unknown, fallback: string) {
+export function friendlyError(error: unknown, fallback: string) {
   const message = error instanceof Error ? error.message.toLowerCase() : "";
+  const code = error instanceof Error && "code" in error ? error.code : undefined;
+  if (
+    code === "weak_password" ||
+    message.includes("weak password") ||
+    message.includes("password is known to be weak") ||
+    message.includes("easy to guess")
+  )
+    return "Senha muito fraca ou comum. Escolha uma senha mais segura.";
   if (message.includes("invalid login")) return "E-mail ou senha incorretos.";
   if (message.includes("email not confirmed")) return "Confirme seu e-mail antes de entrar.";
   if (message.includes("user already registered")) return "Este e-mail já possui uma conta.";
   if (message.includes("same password")) return "Escolha uma senha diferente da atual.";
-  if (message.includes("weak password") || message.includes("at least"))
+  if (message.includes("at least"))
     return "A senha não atende aos requisitos de segurança.";
   if (message.includes("session") || message.includes("jwt") || message.includes("unauthorized"))
     return "Sua sessão expirou. Entre novamente para continuar.";

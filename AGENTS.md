@@ -39,3 +39,4 @@ use the editor.
 - Paginate Cloud transaction reads with a stable order so financial totals never silently stop at the Data API row limit.
 - Abort private queries and discard late mutation results on account changes so a signed-out account cannot repopulate the shared cache.
 - Restrict direct execution of profile lifecycle trigger functions; only the database lifecycle should create automatic profiles.
+- Translate password-security rejections in the shared error mapper using the provider code and message; signup and password recovery must explain the same rejection consistently.

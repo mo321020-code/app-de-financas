@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, cleanup } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { FinanceProvider, useFinance } from "./store";
+import { FinanceProvider, useFinance, friendlyError } from "./store";
 
 const mocks = vi.hoisted(() => ({
   getUser: vi.fn(),
@@ -105,6 +105,28 @@ beforeEach(() => {
   });
 });
 afterEach(cleanup);
+
+describe("Password error feedback", () => {
+  it("explains the weak-password rejection returned by Cloud", () => {
+    const error = new Error(
+      "Password is known to be weak and easy to guess, please choose a different one.",
+    );
+    expect(friendlyError(error, "Não foi possível criar sua conta.")).toBe(
+      "Senha muito fraca ou comum. Escolha uma senha mais segura.",
+    );
+  });
+  it("recognizes the weak-password code even when the provider wording changes", () => {
+    const error = Object.assign(new Error("Password rejected"), { code: "weak_password" });
+    expect(friendlyError(error, "Não foi possível criar sua conta.")).toBe(
+      "Senha muito fraca ou comum. Escolha uma senha mais segura.",
+    );
+  });
+  it("does not label an unrelated failure as a weak password", () => {
+    expect(friendlyError(new Error("Network unavailable"), "Não foi possível criar sua conta.")).toBe(
+      "Não foi possível criar sua conta.",
+    );
+  });
+});
 
 describe("Cloud finance state", () => {
   it("starts an account with no mock transactions", async () => {
