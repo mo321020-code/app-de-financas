@@ -82,7 +82,9 @@ export function Dashboard() {
     previousNow,
   );
   const change =
-    previous.expense > 0 ? ((s.expense - previous.expense) / previous.expense) * 100 : null;
+    period !== "all" && previous.expense > 0
+      ? ((s.expense - previous.expense) / previous.expense) * 100
+      : null;
   const kpis = [
     {
       label: "Total de Entradas",

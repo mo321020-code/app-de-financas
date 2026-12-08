@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { Records } from "@/features/finance/records";
-export const Route = createFileRoute("/registros")({
+export const Route = createFileRoute("/_authenticated/registros")({
   head: () => ({
     meta: [
       { title: "Meus Registros | Finance" },

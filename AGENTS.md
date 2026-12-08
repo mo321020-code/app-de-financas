@@ -1,4 +1,5 @@
 <!-- LOVABLE:BEGIN -->
+
 > [!IMPORTANT]
 > This project is connected to [Lovable](https://lovable.dev). Avoid rewriting
 > published git history — force pushing, or rebasing/amending/squashing commits
@@ -27,9 +28,11 @@ use the editor.
   `LOVABLE_API_KEY`. When Lovable does not provide one, users can bring their
   own key and store it in Secrets.
 - **Secrets.** Lovable manages them. Do not put secret values in the repo.
+
 <!-- LOVABLE:END -->
 
 ## Application structure
-- Keep client-only finance state in the shared FinanceProvider, hydrated from browser storage after mounting, so navigation and reloads retain transactions without server dependencies.
+
+- Keep authenticated finance state in the shared FinanceProvider, backed by Lovable Cloud queries and mutations so every account sees only its own persisted transactions.
 - Centralize transaction filtering and calculations in the finance model and test each business rule independently so charts and records use identical financial semantics.
-- Use separate content routes inside the root FinanceLayout for the dashboard, records and profile so navigation remains typed and each page owns its metadata.
+- Keep dashboard, records and profile under the authenticated route group inside the root FinanceLayout; keep sign-in and password recovery public.

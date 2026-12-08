@@ -1,15 +1,28 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useNavigate } from "@tanstack/react-router";
 import { toast } from "sonner";
-import { createMockTransactions, type Transaction } from "./model";
-type Profile = { name: string; email: string };
+import { supabase } from "@/integrations/supabase/client";
+import { validTransaction, type Transaction } from "./model";
+
+type Profile = { name: string; email: string; createdAt: string };
 type Store = {
   transactions: Transaction[];
   ready: boolean;
+  authReady: boolean;
+  signedIn: boolean;
+  loadError: boolean;
+  reload: () => Promise<void>;
   profile: Profile;
-  save: (row: Transaction) => void;
-  remove: (id: string) => void;
-  restore: () => void;
-  updateProfile: (profile: Profile) => void;
+  busy: boolean;
+  save: (row: Transaction) => Promise<boolean>;
+  remove: (id: string) => Promise<boolean>;
+  updateProfile: (profile: Pick<Profile, "name">) => Promise<boolean>;
+  signIn: (email: string, password: string) => Promise<void>;
+  signUp: (name: string, email: string, password: string) => Promise<"confirmation" | "signed-in">;
+  resetPassword: (email: string) => Promise<void>;
+  updatePassword: (password: string) => Promise<void>;
+  signOut: () => Promise<void>;
   newRecord: () => void;
   editRecord: (row: Transaction) => void;
   viewRecord: (row: Transaction) => void;
@@ -18,98 +31,273 @@ type Store = {
   selected: Transaction | null;
   close: () => void;
 };
+
 const Context = createContext<Store | null>(null);
+
+function friendlyError(error: unknown, fallback: string) {
+  const message = error instanceof Error ? error.message.toLowerCase() : "";
+  if (message.includes("invalid login")) return "E-mail ou senha incorretos.";
+  if (message.includes("email not confirmed")) return "Confirme seu e-mail antes de entrar.";
+  if (message.includes("user already registered")) return "Este e-mail já possui uma conta.";
+  if (message.includes("same password")) return "Escolha uma senha diferente da atual.";
+  if (message.includes("weak password") || message.includes("at least"))
+    return "A senha não atende aos requisitos de segurança.";
+  if (message.includes("session") || message.includes("jwt") || message.includes("unauthorized"))
+    return "Sua sessão expirou. Entre novamente para continuar.";
+  return fallback;
+}
+
+function mapTransaction(row: {
+  id: string;
+  description: string;
+  amount: number;
+  type: string;
+  category: string;
+  date: string;
+  notes: string | null;
+}): Transaction {
+  if (row.type !== "income" && row.type !== "expense") throw new Error("Tipo inválido.");
+  return { ...row, amount: Number(row.amount), type: row.type, notes: row.notes ?? "" };
+}
+
 export function FinanceProvider({ children }: { children: ReactNode }) {
-  const [transactions, setTransactions] = useState<Transaction[]>([]);
-  const [profile, setProfile] = useState({
-    name: "Marcos Oliveira",
-    email: "marcos.oliveira@email.com",
+  const queryClient = useQueryClient();
+  const navigate = useNavigate();
+  const userQuery = useQuery({
+    queryKey: ["auth-user"],
+    queryFn: async () => {
+      const { data, error } = await supabase.auth.getUser();
+      if (error) return null;
+      return data.user;
+    },
+    staleTime: Infinity,
+    retry: false,
   });
-  const [ready, setReady] = useState(false);
-  const [modal, setModal] = useState<Store["modal"]>(null);
-  const [selected, setSelected] = useState<Transaction | null>(null);
-  useEffect(() => {
-    try {
-      const data = localStorage.getItem("finance-transactions");
-      const parsed: unknown = data ? JSON.parse(data) : null;
-      setTransactions(
-        Array.isArray(parsed) &&
-          parsed.every(
-            (r) =>
-              r &&
-              typeof r.id === "string" &&
-              typeof r.amount === "number" &&
-              typeof r.date === "string" &&
-              typeof r.description === "string" &&
-              typeof r.category === "string" &&
-              (r.type === "income" || r.type === "expense"),
-          )
-          ? parsed
-          : createMockTransactions(),
+  const user = userQuery.data ?? null;
+  const userId = user?.id;
+
+  const profileQuery = useQuery({
+    queryKey: ["profile", userId],
+    enabled: Boolean(userId),
+    queryFn: async () => {
+      if (!userId) return null;
+      const { data, error } = await supabase
+        .from("profiles")
+        .select("id, full_name, email, created_at")
+        .eq("id", userId)
+        .single();
+      if (error) throw error;
+      return data;
+    },
+  });
+
+  const transactionsQuery = useQuery({
+    queryKey: ["transactions", userId],
+    enabled: Boolean(userId),
+    queryFn: async () => {
+      if (!userId) return [];
+      const { data, error } = await supabase
+        .from("transactions")
+        .select("id, description, amount, type, category, date, notes")
+        .order("date", { ascending: false })
+        .limit(1000);
+      if (error) throw error;
+      return data.map(mapTransaction);
+    },
+  });
+
+  const saveMutation = useMutation({
+    mutationFn: async ({ row, editing }: { row: Transaction; editing: boolean }) => {
+      if (!userId || !validTransaction(row)) throw new Error("Dados inválidos.");
+      const payload = {
+        user_id: userId,
+        description: row.description,
+        amount: row.amount,
+        type: row.type,
+        category: row.category,
+        date: row.date,
+        notes: row.notes || null,
+      };
+      const request = editing
+        ? supabase
+            .from("transactions")
+            .update(payload)
+            .eq("id", row.id)
+            .eq("user_id", userId)
+            .select("id, description, amount, type, category, date, notes")
+            .single()
+        : supabase
+            .from("transactions")
+            .insert(payload)
+            .select("id, description, amount, type, category, date, notes")
+            .single();
+      const { data, error } = await request;
+      if (error) throw error;
+      return { row: mapTransaction(data), userId };
+    },
+    onSuccess: async ({ row, userId: ownerId }) => {
+      queryClient.setQueryData<Transaction[]>(["transactions", ownerId], (old = []) =>
+        old.some((item) => item.id === row.id)
+          ? old.map((item) => (item.id === row.id ? row : item))
+          : [row, ...old],
       );
-      const p = localStorage.getItem("finance-profile");
-      if (p) {
-        const value = JSON.parse(p);
-        if (typeof value.name === "string" && typeof value.email === "string") setProfile(value);
+      await queryClient.invalidateQueries({ queryKey: ["transactions", ownerId] });
+    },
+  });
+
+  const removeMutation = useMutation({
+    mutationFn: async (id: string) => {
+      if (!userId) throw new Error("Sessão expirada.");
+      const { error } = await supabase
+        .from("transactions")
+        .delete()
+        .eq("id", id)
+        .eq("user_id", userId);
+      if (error) throw error;
+      return { id, userId };
+    },
+    onSuccess: async ({ id, userId: ownerId }) => {
+      queryClient.setQueryData<Transaction[]>(["transactions", ownerId], (old = []) =>
+        old.filter((row) => row.id !== id),
+      );
+      await queryClient.invalidateQueries({ queryKey: ["transactions", ownerId] });
+    },
+  });
+
+  const profileMutation = useMutation({
+    mutationFn: async ({ name }: Pick<Profile, "name">) => {
+      if (!userId || !name.trim()) throw new Error("Dados inválidos.");
+      const { data, error } = await supabase
+        .from("profiles")
+        .update({ full_name: name.trim() })
+        .eq("id", userId)
+        .select("id, full_name, email, created_at")
+        .single();
+      if (error) throw error;
+      return data;
+    },
+    onSuccess: (data) => {
+      if (userId) queryClient.setQueryData(["profile", userId], data);
+    },
+  });
+
+  const modal = useModalState();
+  const transactions = userId ? (transactionsQuery.data ?? []) : [];
+  const profile: Profile = profileQuery.data
+    ? {
+        name: profileQuery.data.full_name ?? "",
+        email: profileQuery.data.email ?? user?.email ?? "",
+        createdAt: profileQuery.data.created_at,
       }
-    } catch {
-      setTransactions(createMockTransactions());
-    }
-    setReady(true);
-  }, []);
+    : {
+        name: String(user?.user_metadata?.["full_name"] ?? ""),
+        email: user?.email ?? "",
+        createdAt: user?.created_at ?? "",
+      };
+
   useEffect(() => {
-    if (ready)
-      try {
-        localStorage.setItem("finance-transactions", JSON.stringify(transactions));
-        localStorage.setItem("finance-profile", JSON.stringify(profile));
-      } catch {
-        toast.error("Não foi possível salvar neste navegador.");
-      }
-  }, [transactions, profile, ready]);
-  const close = () => {
-    setModal(null);
-    setSelected(null);
+    localStorage.removeItem("finance-transactions");
+    localStorage.removeItem("finance-profile");
+  }, []);
+
+  const signOut = async () => {
+    await queryClient.cancelQueries();
+    queryClient.clear();
+    const { error } = await supabase.auth.signOut();
+    if (error) {
+      toast.error("Não foi possível encerrar a sessão. Tente novamente.");
+      return;
+    }
+    navigate({ to: "/auth", replace: true });
   };
-  const open = (kind: Store["modal"], row: Transaction | null) => {
-    setSelected(row);
-    setModal(kind);
-  };
+
   return (
     <Context.Provider
       value={{
         transactions,
         profile,
-        ready,
-        modal,
-        selected,
-        close,
-        newRecord: () => open("new", null),
-        editRecord: (row) => open("edit", row),
-        viewRecord: (row) => open("view", row),
-        deleteRecord: (row) => open("delete", row),
-        save: (row) => {
-          setTransactions((old) =>
-            old.some((r) => r.id === row.id)
-              ? old.map((r) => (r.id === row.id ? row : r))
-              : [row, ...old],
-          );
-          toast.success(
-            modal === "edit" ? "Registro atualizado com sucesso." : "Registro salvo com sucesso.",
-          );
-          close();
+        ready:
+          !userQuery.isPending &&
+          (!userId || (!profileQuery.isPending && !transactionsQuery.isPending)),
+        authReady: !userQuery.isPending,
+        signedIn: Boolean(userId),
+        loadError: Boolean(userId && (profileQuery.isError || transactionsQuery.isError)),
+        reload: async () => {
+          await queryClient.invalidateQueries();
         },
-        remove: (id) => {
-          setTransactions((old) => old.filter((r) => r.id !== id));
-          toast.success("Registro excluído.");
-          close();
+        busy: saveMutation.isPending || removeMutation.isPending || profileMutation.isPending,
+        signIn: async (email, password) => {
+          const { error } = await supabase.auth.signInWithPassword({ email, password });
+          if (error) throw new Error(friendlyError(error, "Não foi possível entrar."));
         },
-        restore: () => {
-          setTransactions(createMockTransactions());
-          toast.success("Dados fictícios restaurados.");
+        signUp: async (name, email, password) => {
+          const { data, error } = await supabase.auth.signUp({
+            email,
+            password,
+            options: {
+              data: { full_name: name },
+              emailRedirectTo: window.location.origin,
+            },
+          });
+          if (error) throw new Error(friendlyError(error, "Não foi possível criar sua conta."));
+          return data.session ? "signed-in" : "confirmation";
         },
-        updateProfile: (p) => {
-          setProfile(p);
-          toast.success("Perfil atualizado.");
+        resetPassword: async (email) => {
+          const { error } = await supabase.auth.resetPasswordForEmail(email, {
+            redirectTo: `${window.location.origin}/reset-password`,
+          });
+          if (error)
+            throw new Error(
+              friendlyError(error, "Não foi possível enviar o e-mail de recuperação."),
+            );
+        },
+        updatePassword: async (password) => {
+          const { error } = await supabase.auth.updateUser({ password });
+          if (error) throw new Error(friendlyError(error, "Não foi possível atualizar a senha."));
+        },
+        signOut,
+        newRecord: modal.openNew,
+        editRecord: modal.openEdit,
+        viewRecord: modal.openView,
+        deleteRecord: modal.openDelete,
+        modal: modal.modal,
+        selected: modal.selected,
+        close: modal.close,
+        save: async (row) => {
+          try {
+            await saveMutation.mutateAsync({ row, editing: modal.modal === "edit" });
+            toast.success(
+              modal.modal === "edit"
+                ? "Registro atualizado com sucesso."
+                : "Registro salvo com sucesso.",
+            );
+            modal.close();
+            return true;
+          } catch (error) {
+            toast.error(friendlyError(error, "Não foi possível salvar o registro."));
+            return false;
+          }
+        },
+        remove: async (id) => {
+          try {
+            await removeMutation.mutateAsync(id);
+            toast.success("Registro excluído.");
+            modal.close();
+            return true;
+          } catch (error) {
+            toast.error(friendlyError(error, "Não foi possível excluir o registro."));
+            return false;
+          }
+        },
+        updateProfile: async (value) => {
+          try {
+            await profileMutation.mutateAsync(value);
+            toast.success("Perfil atualizado.");
+            return true;
+          } catch (error) {
+            toast.error(friendlyError(error, "Não foi possível atualizar o perfil."));
+            return false;
+          }
         },
       }}
     >
@@ -117,6 +305,28 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     </Context.Provider>
   );
 }
+
+function useModalState() {
+  const [modal, setModal] = useState<Store["modal"]>(null);
+  const [selected, setSelected] = useState<Transaction | null>(null);
+  const open = (kind: Store["modal"], row: Transaction | null) => {
+    setSelected(row);
+    setModal(kind);
+  };
+  return {
+    modal,
+    selected,
+    close: () => {
+      setModal(null);
+      setSelected(null);
+    },
+    openNew: () => open("new", null),
+    openEdit: (row: Transaction) => open("edit", row),
+    openView: (row: Transaction) => open("view", row),
+    openDelete: (row: Transaction) => open("delete", row),
+  };
+}
+
 export function useFinance() {
   const store = useContext(Context);
   if (!store) throw new Error("FinanceProvider required");

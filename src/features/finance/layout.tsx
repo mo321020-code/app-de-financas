@@ -19,11 +19,13 @@ const links = [
   { to: "/perfil" as const, label: "Meu Perfil", icon: UserRound },
 ] as const;
 export function FinanceLayout({ children }: { children: ReactNode }) {
-  const { profile, newRecord, close, modal } = useFinance();
+  const store = useFinance();
+  const { profile, newRecord, close, modal } = store;
   const path = useRouterState({ select: (s) => s.location.pathname });
   const [search, setSearch] = useState(false);
   const [query, setQuery] = useState("");
   useEffect(() => {
+    if (path === "/auth" || path === "/reset-password") return;
     const handler = (e: KeyboardEvent) => {
       const target = e.target;
       const typing =
@@ -42,7 +44,8 @@ export function FinanceLayout({ children }: { children: ReactNode }) {
     };
     window.addEventListener("keydown", handler);
     return () => window.removeEventListener("keydown", handler);
-  }, [newRecord, close, modal]);
+  }, [newRecord, close, modal, path]);
+  if (path === "/auth" || path === "/reset-password") return children;
   const nav = (item: (typeof links)[number]) => (
     <Link
       key={item.to}
@@ -110,14 +113,26 @@ export function FinanceLayout({ children }: { children: ReactNode }) {
           </div>
         </header>
         <div className="content">
-          {children}
+          {store.loadError ? (
+            <div className="panel empty-state">
+              <p className="text-foreground mb-2">Não foi possível carregar seus dados.</p>
+              <p className="text-xs mb-5">Verifique sua conexão e tente novamente.</p>
+              <Button variant="outline" onClick={() => void store.reload()}>
+                Tentar novamente
+              </Button>
+            </div>
+          ) : store.ready ? (
+            children
+          ) : (
+            <div className="panel empty-state">Carregando seus dados...</div>
+          )}
           <footer className="page-footer">
             <span className="flex items-center gap-1.5">
-              <ShieldCheck size={12} /> Seus dados ficam apenas neste navegador
+              <ShieldCheck size={12} /> Dados protegidos e sincronizados com sua conta
             </span>
             <span>
               <i className="live-dot" />
-              Ambiente demonstrativo · Finance
+              Ambiente seguro · Finance
             </span>
           </footer>
         </div>

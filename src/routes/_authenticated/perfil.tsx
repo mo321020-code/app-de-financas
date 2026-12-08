@@ -1,12 +1,12 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { Profile } from "@/features/finance/profile";
-export const Route = createFileRoute("/perfil")({
+export const Route = createFileRoute("/_authenticated/perfil")({
   head: () => ({
     meta: [
       { title: "Meu Perfil | Finance" },
       {
         name: "description",
-        content: "Gerencie suas informações pessoais e os dados demonstrativos do Finance.",
+        content: "Gerencie suas informações pessoais e a segurança da sua conta Finance.",
       },
       { property: "og:title", content: "Meu Perfil | Finance" },
       { property: "og:description", content: "Suas informações e preferências no Finance." },

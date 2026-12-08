@@ -46,7 +46,7 @@ export function RecordDialogs() {
     );
     setError("");
   }, [store.modal, store.selected]);
-  const submit = (event: FormEvent) => {
+  const submit = async (event: FormEvent) => {
     event.preventDefault();
     const amount = Number(
       form.amount.includes(",") ? form.amount.replace(/\./g, "").replace(",", ".") : form.amount,
@@ -62,7 +62,7 @@ export function RecordDialogs() {
       toast.error("Confira os dados do registro.");
       return;
     }
-    store.save(row);
+    await store.save(row);
   };
   const r = store.selected;
   return (
@@ -179,8 +179,12 @@ export function RecordDialogs() {
               <Button type="button" variant="outline" onClick={store.close}>
                 Cancelar
               </Button>
-              <Button type="submit">
-                {store.modal === "edit" ? "Salvar Alterações" : "Salvar Registro"}
+              <Button type="submit" disabled={store.busy}>
+                {store.busy
+                  ? "Salvando..."
+                  : store.modal === "edit"
+                    ? "Salvar Alterações"
+                    : "Salvar Registro"}
               </Button>
             </DialogFooter>
           </form>
@@ -226,8 +230,14 @@ export function RecordDialogs() {
               <Button variant="outline" onClick={store.close}>
                 Cancelar
               </Button>
-              <Button variant="destructive" onClick={() => store.remove(r.id)}>
-                Excluir
+              <Button
+                variant="destructive"
+                disabled={store.busy}
+                onClick={async () => {
+                  await store.remove(r.id);
+                }}
+              >
+                {store.busy ? "Excluindo..." : "Excluir"}
               </Button>
             </DialogFooter>
           </>
