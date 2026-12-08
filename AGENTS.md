@@ -28,3 +28,8 @@ use the editor.
   own key and store it in Secrets.
 - **Secrets.** Lovable manages them. Do not put secret values in the repo.
 <!-- LOVABLE:END -->
+
+## Application structure
+- Keep client-only finance state in the shared FinanceProvider, hydrated from browser storage after mounting, so navigation and reloads retain transactions without server dependencies.
+- Centralize transaction filtering and calculations in the finance model and test each business rule independently so charts and records use identical financial semantics.
+- Use separate content routes inside the root FinanceLayout for the dashboard, records and profile so navigation remains typed and each page owns its metadata.
