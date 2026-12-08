@@ -152,6 +152,11 @@ export function summarize(rows: Transaction[], period: Period, now = new Date())
     percentage: top && expense ? (top.value / expense) * 100 : 0,
   };
 }
+export function expenseChange(period: Period, expense: number, previousExpense: number) {
+  return period !== "all" && previousExpense > 0
+    ? ((expense - previousExpense) / previousExpense) * 100
+    : null;
+}
 export function validTransaction(
   row: Pick<Transaction, "description" | "amount" | "category" | "date">,
 ) {

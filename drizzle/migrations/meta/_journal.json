@@ -8,6 +8,13 @@
       "when": 1796756183367,
       "tag": "0000_create_finance_profiles_and_transactions",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1796757316704,
+      "tag": "0001_restrict_finance_trigger_execution",
+      "breakpoints": true
     }
   ]
 }

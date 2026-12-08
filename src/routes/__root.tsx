@@ -130,11 +130,25 @@ function RootComponent() {
   const router = useRouter();
 
   useEffect(() => {
-    const { data } = supabase.auth.onAuthStateChange((event) => {
+    const { data } = supabase.auth.onAuthStateChange((event, session) => {
       if (event !== "SIGNED_IN" && event !== "SIGNED_OUT" && event !== "USER_UPDATED") return;
-      router.invalidate();
-      if (event === "SIGNED_OUT") queryClient.clear();
-      else queryClient.invalidateQueries();
+      queueMicrotask(() => {
+        const previousUser = queryClient.getQueryData<{ id: string } | null>(["auth-user"]);
+        if (event === "SIGNED_OUT") {
+          void queryClient.cancelQueries();
+          queryClient.clear();
+          queryClient.setQueryData(["auth-user"], null);
+        } else {
+          if (previousUser?.id !== session?.user.id) {
+            void queryClient.cancelQueries();
+            queryClient.removeQueries({ queryKey: ["transactions"] });
+            queryClient.removeQueries({ queryKey: ["profile"] });
+            queryClient.setQueryData(["auth-user"], null);
+          }
+          void queryClient.invalidateQueries();
+        }
+        void router.invalidate();
+      });
     });
     return () => data.subscription.unsubscribe();
   }, [queryClient, router]);

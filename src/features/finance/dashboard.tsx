@@ -23,7 +23,14 @@ import {
   Bar,
   Cell,
 } from "recharts";
-import { categories, filterTransactions, money, summarize, type Period } from "./model";
+import {
+  categories,
+  expenseChange,
+  filterTransactions,
+  money,
+  summarize,
+  type Period,
+} from "./model";
 import { useFinance } from "./store";
 export function FilterSelect({
   period,
@@ -81,10 +88,7 @@ export function Dashboard() {
     period === "all" ? "30" : period,
     previousNow,
   );
-  const change =
-    period !== "all" && previous.expense > 0
-      ? ((s.expense - previous.expense) / previous.expense) * 100
-      : null;
+  const change = expenseChange(period, s.expense, previous.expense);
   const kpis = [
     {
       label: "Total de Entradas",

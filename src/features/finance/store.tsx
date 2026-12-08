@@ -79,12 +79,13 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   const profileQuery = useQuery({
     queryKey: ["profile", userId],
     enabled: Boolean(userId),
-    queryFn: async () => {
+    queryFn: async ({ signal }) => {
       if (!userId) return null;
       const { data, error } = await supabase
         .from("profiles")
         .select("id, full_name, email, created_at")
         .eq("id", userId)
+        .abortSignal(signal)
         .single();
       if (error) throw error;
       return data;
@@ -94,15 +95,23 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   const transactionsQuery = useQuery({
     queryKey: ["transactions", userId],
     enabled: Boolean(userId),
-    queryFn: async () => {
+    queryFn: async ({ signal }) => {
       if (!userId) return [];
-      const { data, error } = await supabase
-        .from("transactions")
-        .select("id, description, amount, type, category, date, notes")
-        .order("date", { ascending: false })
-        .limit(1000);
-      if (error) throw error;
-      return data.map(mapTransaction);
+      const rows: Transaction[] = [];
+      const pageSize = 1000;
+      for (let offset = 0; ; offset += pageSize) {
+        const { data, error } = await supabase
+          .from("transactions")
+          .select("id, description, amount, type, category, date, notes")
+          .eq("user_id", userId)
+          .order("date", { ascending: false })
+          .order("id", { ascending: true })
+          .range(offset, offset + pageSize - 1)
+          .abortSignal(signal);
+        if (error) throw error;
+        rows.push(...data.map(mapTransaction));
+        if (data.length < pageSize) return rows;
+      }
     },
   });
 
@@ -136,6 +145,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       return { row: mapTransaction(data), userId };
     },
     onSuccess: async ({ row, userId: ownerId }) => {
+      if (queryClient.getQueryData<{ id: string }>(["auth-user"])?.id !== ownerId) return;
       queryClient.setQueryData<Transaction[]>(["transactions", ownerId], (old = []) =>
         old.some((item) => item.id === row.id)
           ? old.map((item) => (item.id === row.id ? row : item))
@@ -152,11 +162,14 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
         .from("transactions")
         .delete()
         .eq("id", id)
-        .eq("user_id", userId);
+        .eq("user_id", userId)
+        .select("id")
+        .single();
       if (error) throw error;
       return { id, userId };
     },
     onSuccess: async ({ id, userId: ownerId }) => {
+      if (queryClient.getQueryData<{ id: string }>(["auth-user"])?.id !== ownerId) return;
       queryClient.setQueryData<Transaction[]>(["transactions", ownerId], (old = []) =>
         old.filter((row) => row.id !== id),
       );
@@ -177,11 +190,12 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       return data;
     },
     onSuccess: (data) => {
-      if (userId) queryClient.setQueryData(["profile", userId], data);
+      if (queryClient.getQueryData<{ id: string }>(["auth-user"])?.id === data.id)
+        queryClient.setQueryData(["profile", data.id], data);
     },
   });
 
-  const modal = useModalState();
+  const modal = useModalState(userId);
   const transactions = userId ? (transactionsQuery.data ?? []) : [];
   const profile: Profile = profileQuery.data
     ? {
@@ -195,12 +209,8 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
         createdAt: user?.created_at ?? "",
       };
 
-  useEffect(() => {
-    localStorage.removeItem("finance-transactions");
-    localStorage.removeItem("finance-profile");
-  }, []);
-
   const signOut = async () => {
+    modal.close();
     await queryClient.cancelQueries();
     queryClient.clear();
     const { error } = await supabase.auth.signOut();
@@ -264,12 +274,13 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
         selected: modal.selected,
         close: modal.close,
         save: async (row) => {
+          const editing = modal.modal === "edit";
           try {
-            await saveMutation.mutateAsync({ row, editing: modal.modal === "edit" });
+            const result = await saveMutation.mutateAsync({ row, editing });
+            if (queryClient.getQueryData<{ id: string }>(["auth-user"])?.id !== result.userId)
+              return false;
             toast.success(
-              modal.modal === "edit"
-                ? "Registro atualizado com sucesso."
-                : "Registro salvo com sucesso.",
+              editing ? "Registro atualizado com sucesso." : "Registro salvo com sucesso.",
             );
             modal.close();
             return true;
@@ -280,7 +291,9 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
         },
         remove: async (id) => {
           try {
-            await removeMutation.mutateAsync(id);
+            const result = await removeMutation.mutateAsync(id);
+            if (queryClient.getQueryData<{ id: string }>(["auth-user"])?.id !== result.userId)
+              return false;
             toast.success("Registro excluído.");
             modal.close();
             return true;
@@ -291,7 +304,9 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
         },
         updateProfile: async (value) => {
           try {
-            await profileMutation.mutateAsync(value);
+            const result = await profileMutation.mutateAsync(value);
+            if (queryClient.getQueryData<{ id: string }>(["auth-user"])?.id !== result.id)
+              return false;
             toast.success("Perfil atualizado.");
             return true;
           } catch (error) {
@@ -306,9 +321,13 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   );
 }
 
-function useModalState() {
+function useModalState(userId: string | undefined) {
   const [modal, setModal] = useState<Store["modal"]>(null);
   const [selected, setSelected] = useState<Transaction | null>(null);
+  useEffect(() => {
+    setModal(null);
+    setSelected(null);
+  }, [userId]);
   const open = (kind: Store["modal"], row: Transaction | null) => {
     setSelected(row);
     setModal(kind);

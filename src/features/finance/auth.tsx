@@ -97,7 +97,7 @@ export function AuthPage() {
                 : "Recupere sua senha"}
         </h1>
         <p className="auth-subtitle">
-          {message ??
+          {message ||
             (mode === "login"
               ? "Acesse sua vida financeira em um só lugar."
               : mode === "signup"

@@ -4,6 +4,7 @@ import {
   summarize,
   createMockTransactions,
   validTransaction,
+  expenseChange,
   type Transaction,
 } from "./model";
 const now = new Date("2026-12-08T12:00:00");
@@ -81,4 +82,10 @@ describe("Finance rules", () => {
     expect(validTransaction({ ...row, description: " " })).toBe(false);
   });
   it("returns zero with no expenses", () => expect(summarize([], "30", now).average).toBe(0));
+  it("does not compare all-time spending with a shorter previous period", () =>
+    expect(expenseChange("all", 300, 100)).toBeNull());
+  it("does not compare spending without previous expense data", () =>
+    expect(expenseChange("30", 300, 0)).toBeNull());
+  it("compares spending when a matching previous period has expenses", () =>
+    expect(expenseChange("30", 300, 200)).toBe(50));
 });

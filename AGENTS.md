@@ -36,3 +36,6 @@ use the editor.
 - Keep authenticated finance state in the shared FinanceProvider, backed by Lovable Cloud queries and mutations so every account sees only its own persisted transactions.
 - Centralize transaction filtering and calculations in the finance model and test each business rule independently so charts and records use identical financial semantics.
 - Keep dashboard, records and profile under the authenticated route group inside the root FinanceLayout; keep sign-in and password recovery public.
+- Paginate Cloud transaction reads with a stable order so financial totals never silently stop at the Data API row limit.
+- Abort private queries and discard late mutation results on account changes so a signed-out account cannot repopulate the shared cache.
+- Restrict direct execution of profile lifecycle trigger functions; only the database lifecycle should create automatic profiles.
